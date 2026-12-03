@@ -1,1 +1,15 @@
-# IANIS, bonus
+# TODO for Django Server
+
+services:
+  web:
+    build: .
+    command: python manage.py runserver 0.0.0.0:8000
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+      - ./artifacts:/app/artifacts
+      # Permite containerului Django să lanseze containerele runner efemere pe host
+      - /var/run/docker.sock:/var/run/docker.sock
