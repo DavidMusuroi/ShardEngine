@@ -11,5 +11,5 @@ services:
     volumes:
       - .:/app
       - ./artifacts:/app/artifacts
-      # Permite containerului Django să lanseze containerele runner efemere pe host
+      # Django setting
       - /var/run/docker.sock:/var/run/docker.sock
