@@ -11,7 +11,6 @@ from runner_core.discovery import discover_tests
 from runner_core.docker_sandbox import execute_shard
 from runner_core.scheduler import build_shard_tasks
 from .models import LogChunk, Run, Shard, TestResult, TestsStats
-
 log=logging.getLogger(__name__)
 ALPHA=0.3
 _db_lock=threading.Lock()
@@ -117,3 +116,29 @@ def start_run(shard_cnt=3,repo_path='sample_target_repo',executor_fn=execute_sha
         daemon=True,
     ).start()
     return run
+
+
+def detect_flaky_tests(last_n=10,min_runs=3):
+    history={}
+    qs=(TestResult.objects.filter(status__in=['PASSED','FAILED']).order_by('shard__run__created_at'))
+    for r in qs:
+        if r.node_id not in history:
+            history[r.node_id]=[]
+        history[r.node_id].append(r.status)
+    flaky=[]
+    for node_id, statuses in history.items():
+        recent=statuses[-last_n:]
+        if len(recent)<min_runs:
+            continue
+        if 'PASSED' in recent and 'FAILED' in recent:
+            flips=0
+            for i in range(len(recent)-1):
+                if recent[i]!=recent[i+1]:
+                    flips+=1
+            flaky.append({
+                    'node_id':node_id,
+                    'runs':len(recent),
+                    'fail_rate':round(recent.count('FAILED')/len(recent),2),
+                    'flips':flips,
+                })
+    return sorted(flaky,key=lambda x: (-x['flips'],-x['fail_rate']))
