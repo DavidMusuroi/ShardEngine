@@ -18,10 +18,11 @@ class Shard(models.Model):
     exit_code=models.IntegerField(null=True)
     estimated_duration=models.FloatField(null=True)
     error_message=models.TextField(blank=True)
+    duration=models.FloatField(null=True)
 
 class TestResult(models.Model):
     shard=models.ForeignKey(Shard, related_name='results',on_delete=models.CASCADE)
-    note_id=models.CharField(max_length=300,db_index=True)
+    node_id=models.CharField(max_length=300,db_index=True)
     status=models.CharField(max_length=12) #PASSED/FAILED/ERROR/SKIPPED
     duration=models.FloatField()
     error_message=models.TextField(blank=True)
