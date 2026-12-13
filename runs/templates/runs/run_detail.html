@@ -1,0 +1,259 @@
+{% extends "runs/base.html" %}
+
+{% block title %}Run {{ run.run_id }} - ShardEngine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">
+            Run <span class="mono">{{ run.run_id }}</span>
+            <span id="run-status-badge" class="badge badge-{{ run.status|lower }}" style="vertical-align: middle; margin-left: 8px;">{{ run.status }}</span>
+        </h1>
+        <div class="subtitle">
+            Created {{ run.created_at|date:"Y-m-d H:i:s" }}
+            {% if run.finished_at %} &middot; Finished {{ run.finished_at|date:"Y-m-d H:i:s" }}{% endif %}
+        </div>
+    </div>
+    <a href="{% url 'runs:list' %}" class="btn btn-secondary">Back to Runs</a>
+</div>
+
+<div class="grid-kpis">
+    <div class="kpi-card">
+        <div class="kpi-label">Status</div>
+        <div class="kpi-value" id="run-status-text">{{ run.status }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Shards</div>
+        <div class="kpi-value">{{ run.shard_cnt }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Total Duration</div>
+        <div class="kpi-value">
+            {% if run.total_seconds is not None %}{{ run.total_seconds|floatformat:2 }}s{% else %}-{% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <h2 class="card-title">Shard Balance (Estimated vs Actual)</h2>
+    {% if shards %}
+        <div class="chart-box">
+            <canvas id="shardBalanceChart"></canvas>
+        </div>
+    {% else %}
+        <div class="empty-state">Waiting for shard tasks to be scheduled...</div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+        <h2 class="card-title" style="margin: 0;">Live Logs</h2>
+        <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+            <input type="checkbox" id="auto-scroll" checked> Auto-scroll
+        </label>
+    </div>
+    <pre id="log-output" class="log-terminal">{% for chunk in logs %}[Shard {{ chunk.shard.index }}] {{ chunk.text }}{% empty %}{% if run.status == 'QUEUED' or run.status == 'RUNNING' %}Waiting for logs...{% else %}No logs recorded.{% endif %}{% endfor %}</pre>
+</div>
+
+<div class="card">
+    <h2 class="card-title">Shards</h2>
+    {% if shards %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Shard</th>
+                        <th>Status</th>
+                        <th>Exit Code</th>
+                        <th>Estimated (s)</th>
+                        <th>Actual (s)</th>
+                        <th>Error</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for shard in shards %}
+                        <tr>
+                            <td class="mono">Shard {{ shard.index }}</td>
+                            <td><span class="badge badge-{{ shard.status|lower }}">{{ shard.status }}</span></td>
+                            <td class="mono">{{ shard.exit_code|default_if_none:"-" }}</td>
+                            <td>{% if shard.estimated_duration is not None %}{{ shard.estimated_duration|floatformat:3 }}{% else %}-{% endif %}</td>
+                            <td>{% if shard.duration is not None %}{{ shard.duration|floatformat:3 }}{% else %}-{% endif %}</td>
+                            <td>
+                                {% if shard.error_message %}
+                                    <div class="error-box">{{ shard.error_message }}</div>
+                                {% else %}
+                                    -
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">No shards yet.</div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2 class="card-title">Test Results</h2>
+    {% for shard in shards %}
+        <h3 style="font-size: 0.95rem; margin: 16px 0 8px; color: var(--muted);">Shard {{ shard.index }}</h3>
+        {% if shard.results.all %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Test Node ID</th>
+                            <th>Status</th>
+                            <th>Duration (s)</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for res in shard.results.all %}
+                            <tr>
+                                <td class="mono">
+                                    <a href="{% url 'runs:flaky' %}?node_id={{ res.node_id|urlencode }}">{{ res.node_id }}</a>
+                                </td>
+                                <td><span class="badge badge-{{ res.status|lower }}">{{ res.status }}</span></td>
+                                <td>{{ res.duration|floatformat:3 }}</td>
+                                <td>
+                                    {% if res.error_message %}
+                                        <details>
+                                            <summary style="cursor: pointer; color: #f87171;">Show traceback</summary>
+                                            <div class="error-box">{{ res.error_message }}</div>
+                                        </details>
+                                    {% else %}
+                                        -
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="subtitle">No test results recorded for this shard.</div>
+        {% endif %}
+    {% empty %}
+        <div class="empty-state">No test results yet.</div>
+    {% endfor %}
+</div>
+
+{{ shard_chart_data|json_script:"shard-chart-data" }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const chartEl = document.getElementById("shardBalanceChart");
+    const chartDataEl = document.getElementById("shard-chart-data");
+    if (chartEl && chartDataEl) {
+        const data = JSON.parse(chartDataEl.textContent);
+        if (data.length > 0) {
+            new Chart(chartEl, {
+                type: "bar",
+                data: {
+                    labels: data.map(d => d.label),
+                    datasets: [
+                        {
+                            label: "Estimated (s)",
+                            data: data.map(d => d.estimated),
+                            backgroundColor: "rgba(56, 189, 248, 0.65)",
+                            borderColor: "#38bdf8",
+                            borderWidth: 1,
+                        },
+                        {
+                            label: "Actual (s)",
+                            data: data.map(d => d.actual),
+                            backgroundColor: "rgba(59, 130, 246, 0.85)",
+                            borderColor: "#3b82f6",
+                            borderWidth: 1,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { color: "#e2e8f0" } }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: "#94a3b8" },
+                            grid: { color: "rgba(148, 163, 184, 0.1)" }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            ticks: { color: "#94a3b8" },
+                            grid: { color: "rgba(148, 163, 184, 0.1)" },
+                            title: { display: true, text: "Seconds", color: "#94a3b8" }
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    const logOutput = document.getElementById("log-output");
+    const autoScroll = document.getElementById("auto-scroll");
+    const statusBadge = document.getElementById("run-status-badge");
+    const statusText = document.getElementById("run-status-text");
+
+    let lastId = {{ last_log_id }};
+    let currentStatus = "{{ run.status }}";
+    const logsUrl = "/api/runs/{{ run.run_id }}/logs/";
+
+    if (logOutput && autoScroll && autoScroll.checked) {
+        logOutput.scrollTop = logOutput.scrollHeight;
+    }
+
+    async function pollLogs() {
+        if (currentStatus !== "QUEUED" && currentStatus !== "RUNNING") {
+            return;
+        }
+        try {
+            const resp = await fetch(`${logsUrl}?after=${lastId}`);
+            if (!resp.ok) return;
+            const payload = await resp.json();
+
+            if (payload.logs && payload.logs.length > 0) {
+                if (logOutput.textContent === "Waiting for logs...") {
+                    logOutput.textContent = "";
+                }
+                for (const item of payload.logs) {
+                    logOutput.textContent += `[Shard ${item.shard_index}] ${item.text}`;
+                }
+                lastId = payload.last_id;
+                if (autoScroll && autoScroll.checked) {
+                    logOutput.scrollTop = logOutput.scrollHeight;
+                }
+            }
+
+            if (payload.status && payload.status !== currentStatus) {
+                currentStatus = payload.status;
+                if (statusBadge) {
+                    statusBadge.textContent = currentStatus;
+                    statusBadge.className = `badge badge-${currentStatus.toLowerCase()}`;
+                }
+                if (statusText) {
+                    statusText.textContent = currentStatus;
+                }
+                if (currentStatus === "DONE" || currentStatus === "ERROR") {
+                    window.location.reload();
+                    return;
+                }
+            }
+        } catch (err) {
+            console.error("Failed to poll logs:", err);
+        }
+        setTimeout(pollLogs, 1000);
+    }
+
+    if (currentStatus === "QUEUED" || currentStatus === "RUNNING") {
+        setTimeout(pollLogs, 1000);
+    }
+})();
+</script>
+{% endblock %}

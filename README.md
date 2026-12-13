@@ -19,3 +19,42 @@ ShardEngine executes test shards inside isolated, ephemeral Docker containers an
 * **CPU & Memory Enforcement:** Each shard is capped via `nano_cpus` and strict RAM limits (`mem_limit` with swap disabled via `memswap_limit`). Memory violations trigger an immediate kernel kill (`ExitCode 137` -> `OOM_KILLED`).
 * **Timeout Watchdog:** A background `threading.Timer` terminates runaway containers (`container.kill()`) once `shard_timeout` expires, unblocking log streams and marking the shard as `TIMEOUT`.
 * **Thread-Safety & Zero Orphan Containers:** Each call instantiates its own Docker SDK client, container name (`shard-{run_id}-{shard_index}`), and XML report file, with forced container removal (`container.remove(force=True)`) guaranteed inside a `finally` block.
+
+## Setup & Running
+
+### 1. Build the runner image
+
+```bash
+docker build -t runner-base:latest -f Dockerfile.runner .
+```
+
+### 2. Configure environment variables
+
+```bash
+cp .env.example .env
+```
+
+Update `HOST_REPOS_DIR` and `HOST_ARTIFACTS_DIR` in `.env` to absolute paths on your host machine pointing to `sample_target_repo` and `artifacts`.
+
+### 3. Start the web dashboard with Docker Compose
+
+```bash
+docker compose up --build
+```
+
+The dashboard will be available at `http://localhost:8000/`.
+
+### 4. Local development (without Docker Compose)
+
+```bash
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py seed_demo
+python manage.py runserver
+```
+
+### 5. Running tests
+
+```bash
+python manage.py test
+```

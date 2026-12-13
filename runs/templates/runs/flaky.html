@@ -1,0 +1,161 @@
+{% extends "runs/base.html" %}
+
+{% block title %}Flaky Tests - ShardEngine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Flaky Tests &amp; Test Duration</h1>
+        <div class="subtitle">Tests with alternating pass/fail outcomes and per-test duration history</div>
+    </div>
+</div>
+
+<div class="card">
+    <h2 class="card-title">Detected Flaky Tests</h2>
+    {% if flaky_tests %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Test Node ID</th>
+                        <th>Recent Runs</th>
+                        <th>Fail Rate</th>
+                        <th>Flips</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in flaky_tests %}
+                        <tr>
+                            <td class="mono">{{ item.node_id }}</td>
+                            <td>{{ item.runs }}</td>
+                            <td>
+                                <span class="badge badge-failed">{% widthratio item.fail_rate 1 100 %}%</span>
+                            </td>
+                            <td>{{ item.flips }}</td>
+                            <td>
+                                <button type="button" class="btn btn-secondary btn-sm" data-node-id="{{ item.node_id }}">View History</button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">No flaky tests detected yet (requires at least 3 runs with both PASSED and FAILED outcomes).</div>
+    {% endif %}
+</div>
+
+<div class="card">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px;">
+        <h2 class="card-title" style="margin: 0;">Test Duration Over Runs</h2>
+        <div class="form-inline">
+            <label for="test-selector">Test</label>
+            <select id="test-selector">
+                {% for node_id in all_tests %}
+                    <option value="{{ node_id }}" {% if node_id == selected_node_id %}selected{% endif %}>{{ node_id }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+
+    {% if all_tests %}
+        <div class="chart-box">
+            <canvas id="testHistoryChart"></canvas>
+        </div>
+    {% else %}
+        <div class="empty-state">No test history available yet.</div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const selector = document.getElementById("test-selector");
+    const canvas = document.getElementById("testHistoryChart");
+    let chart = null;
+
+    async function loadHistory(nodeId) {
+        if (!nodeId || !canvas) return;
+        const resp = await fetch(`/api/tests/history/?node_id=${encodeURIComponent(nodeId)}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const history = data.history || [];
+
+        const labels = history.map(h => h.run_id);
+        const durations = history.map(h => h.duration);
+        const pointColors = history.map(h =>
+            h.status === "PASSED" ? "#22c55e" : "#ef4444"
+        );
+
+        if (chart) {
+            chart.destroy();
+        }
+
+        chart = new Chart(canvas, {
+            type: "line",
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: `${nodeId} (seconds)`,
+                    data: durations,
+                    borderColor: "#38bdf8",
+                    backgroundColor: "rgba(56, 189, 248, 0.15)",
+                    pointBackgroundColor: pointColors,
+                    pointBorderColor: pointColors,
+                    pointRadius: 5,
+                    tension: 0.2,
+                    fill: true,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: "#e2e8f0" } },
+                    tooltip: {
+                        callbacks: {
+                            afterLabel: function (ctx) {
+                                const item = history[ctx.dataIndex];
+                                return item ? `Status: ${item.status}` : "";
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        ticks: { color: "#94a3b8" },
+                        grid: { color: "rgba(148, 163, 184, 0.1)" }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        ticks: { color: "#94a3b8" },
+                        grid: { color: "rgba(148, 163, 184, 0.1)" },
+                        title: { display: true, text: "Duration (s)", color: "#94a3b8" }
+                    }
+                }
+            }
+        });
+    }
+
+    if (selector) {
+        selector.addEventListener("change", () => loadHistory(selector.value));
+        if (selector.value) {
+            loadHistory(selector.value);
+        }
+    }
+
+    document.querySelectorAll("[data-node-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const nodeId = btn.getAttribute("data-node-id");
+            if (selector) {
+                selector.value = nodeId;
+            }
+            loadHistory(nodeId);
+            canvas?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+    });
+})();
+</script>
+{% endblock %}

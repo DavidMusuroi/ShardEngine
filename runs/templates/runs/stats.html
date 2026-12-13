@@ -1,0 +1,124 @@
+{% extends "runs/base.html" %}
+
+{% block title %}Statistics - ShardEngine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Statistics</h1>
+        <div class="subtitle">Total execution time trend and test pass rate across completed runs</div>
+    </div>
+</div>
+
+<div class="grid-kpis">
+    <div class="kpi-card">
+        <div class="kpi-label">Completed Runs</div>
+        <div class="kpi-value">{{ total_runs }}</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Clean Run Rate</div>
+        <div class="kpi-value">{{ success_rate }}%</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Avg Run Duration</div>
+        <div class="kpi-value">{{ avg_duration }}s</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-label">Total Test Executions</div>
+        <div class="kpi-value">{{ total_tests }}</div>
+    </div>
+</div>
+
+{% if total_runs %}
+    <div class="grid-2">
+        <div class="card">
+            <h2 class="card-title">Total Run Duration Trend (s)</h2>
+            <div class="chart-box">
+                <canvas id="durationTrendChart"></canvas>
+            </div>
+        </div>
+        <div class="card">
+            <h2 class="card-title">Test Pass Rate per Run (%)</h2>
+            <div class="chart-box">
+                <canvas id="successRateChart"></canvas>
+            </div>
+        </div>
+    </div>
+{% else %}
+    <div class="card">
+        <div class="empty-state">No completed runs yet. Start a run or seed demo data to view statistics.</div>
+    </div>
+{% endif %}
+
+{{ chart_data|json_script:"stats-chart-data" }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const dataEl = document.getElementById("stats-chart-data");
+    if (!dataEl) return;
+    const data = JSON.parse(dataEl.textContent);
+    if (!data.labels || data.labels.length === 0) return;
+
+    const baseOptions = (yTitle, extraY = {}) => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+            legend: { labels: { color: "#e2e8f0" } }
+        },
+        scales: {
+            x: {
+                ticks: { color: "#94a3b8" },
+                grid: { color: "rgba(148, 163, 184, 0.1)" }
+            },
+            y: {
+                beginAtZero: true,
+                ticks: { color: "#94a3b8" },
+                grid: { color: "rgba(148, 163, 184, 0.1)" },
+                title: { display: true, text: yTitle, color: "#94a3b8" },
+                ...extraY
+            }
+        }
+    });
+
+    const durationCanvas = document.getElementById("durationTrendChart");
+    if (durationCanvas) {
+        new Chart(durationCanvas, {
+            type: "line",
+            data: {
+                labels: data.labels,
+                datasets: [{
+                    label: "Total Seconds",
+                    data: data.durations,
+                    borderColor: "#3b82f6",
+                    backgroundColor: "rgba(59, 130, 246, 0.18)",
+                    fill: true,
+                    tension: 0.25,
+                    pointRadius: 4,
+                }]
+            },
+            options: baseOptions("Seconds")
+        });
+    }
+
+    const rateCanvas = document.getElementById("successRateChart");
+    if (rateCanvas) {
+        new Chart(rateCanvas, {
+            type: "bar",
+            data: {
+                labels: data.labels,
+                datasets: [{
+                    label: "Pass Rate (%)",
+                    data: data.pass_rates,
+                    backgroundColor: "rgba(34, 197, 94, 0.7)",
+                    borderColor: "#22c55e",
+                    borderWidth: 1,
+                }]
+            },
+            options: baseOptions("Pass Rate (%)", { max: 100 })
+        });
+    }
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,107 @@
+{% extends "runs/base.html" %}
+
+{% block title %}Runs - ShardEngine{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Test Runs</h1>
+        <div class="subtitle">Launch sharded test runs and inspect execution history</div>
+    </div>
+    <form method="post" action="{% url 'runs:start' %}" class="card form-inline" style="margin-bottom: 0; padding: 12px 16px;">
+        {% csrf_token %}
+        <div class="form-group">
+            <label for="shard_cnt">Shards</label>
+            <input type="number" id="shard_cnt" name="shard_cnt" min="1" max="16" value="3" required>
+        </div>
+        <div class="form-group">
+            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                <input type="checkbox" name="fake"> Fake mode
+            </label>
+        </div>
+        <button type="submit" class="btn btn-primary">Start Run</button>
+    </form>
+</div>
+
+<div class="card">
+    <form method="get" class="form-inline" style="margin-bottom: 16px;">
+        <div class="form-group">
+            <label for="status">Status</label>
+            <select id="status" name="status">
+                <option value="">All</option>
+                {% for s in statuses %}
+                    <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="q">Run ID</label>
+            <input type="text" id="q" name="q" value="{{ query }}" placeholder="Search run_id...">
+        </div>
+        <button type="submit" class="btn btn-secondary">Filter</button>
+        {% if status_filter or query %}
+            <a href="{% url 'runs:list' %}" class="btn btn-secondary">Reset</a>
+        {% endif %}
+    </form>
+
+    {% if page_obj.object_list %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Run ID</th>
+                        <th>Status</th>
+                        <th>Shards</th>
+                        <th>Tests (Pass / Fail)</th>
+                        <th>Duration</th>
+                        <th>Created</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for run in page_obj.object_list %}
+                        <tr>
+                            <td class="mono">
+                                <a href="{% url 'runs:detail' run.run_id %}">{{ run.run_id }}</a>
+                            </td>
+                            <td>
+                                <span class="badge badge-{{ run.status|lower }}">{{ run.status }}</span>
+                            </td>
+                            <td>{{ run.shard_cnt }}</td>
+                            <td>
+                                {{ run.total_tests|default:0 }} total
+                                {% if run.failed_tests %}
+                                    <span class="badge badge-failed" style="margin-left: 6px;">{{ run.failed_tests }} failed</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if run.total_seconds is not None %}
+                                    {{ run.total_seconds|floatformat:2 }}s
+                                {% else %}
+                                    -
+                                {% endif %}
+                            </td>
+                            <td class="subtitle" style="margin: 0;">{{ run.created_at|date:"Y-m-d H:i:s" }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if page_obj.paginator.num_pages > 1 %}
+            <div class="pagination">
+                <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} runs)</span>
+                <div class="pagination-links">
+                    {% if page_obj.has_previous %}
+                        <a class="btn btn-secondary btn-sm" href="?page={{ page_obj.previous_page_number }}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if query %}&q={{ query }}{% endif %}">Previous</a>
+                    {% endif %}
+                    {% if page_obj.has_next %}
+                        <a class="btn btn-secondary btn-sm" href="?page={{ page_obj.next_page_number }}{% if status_filter %}&status={{ status_filter }}{% endif %}{% if query %}&q={{ query }}{% endif %}">Next</a>
+                    {% endif %}
+                </div>
+            </div>
+        {% endif %}
+    {% else %}
+        <div class="empty-state">No runs found. Start a new run above or run <code>python manage.py seed_demo</code>.</div>
+    {% endif %}
+</div>
+{% endblock %}
