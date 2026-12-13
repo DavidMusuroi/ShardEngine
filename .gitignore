@@ -7,3 +7,5 @@ artifacts/
 .env
 db.sqlite3
 *.sqlite3
+.idea/
+.vscode/

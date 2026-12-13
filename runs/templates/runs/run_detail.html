@@ -52,7 +52,7 @@
             <input type="checkbox" id="auto-scroll" checked> Auto-scroll
         </label>
     </div>
-    <pre id="log-output" class="log-terminal">{% for chunk in logs %}[Shard {{ chunk.shard.index }}] {{ chunk.text }}{% empty %}{% if run.status == 'QUEUED' or run.status == 'RUNNING' %}Waiting for logs...{% else %}No logs recorded.{% endif %}{% endfor %}</pre>
+    <pre id="log-output" class="log-terminal">{% for chunk in logs %}[Shard {{ chunk.shard_index }}] {{ chunk.text }}{% empty %}{% if run.status == 'QUEUED' or run.status == 'RUNNING' %}Waiting for logs...{% else %}No logs recorded.{% endif %}{% endfor %}</pre>
 </div>
 
 <div class="card">
@@ -223,7 +223,8 @@
                     logOutput.textContent = "";
                 }
                 for (const item of payload.logs) {
-                    logOutput.textContent += `[Shard ${item.shard_index}] ${item.text}`;
+                    const line = item.text.endsWith("\n") ? item.text : item.text + "\n";
+                    logOutput.textContent += `[Shard ${item.shard_index}] ${line}`;
                 }
                 lastId = payload.last_id;
                 if (autoScroll && autoScroll.checked) {

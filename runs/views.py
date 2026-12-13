@@ -79,12 +79,19 @@ def run_detail_view(request, run_id):
         for s in shards
     ]
 
-    logs = list(
+    raw_logs = list(
         LogChunk.objects.filter(shard__run=run)
         .select_related("shard")
         .order_by("id")
     )
-    last_log_id = logs[-1].id if logs else 0
+    last_log_id = raw_logs[-1].id if raw_logs else 0
+    logs = [
+        {
+            "shard_index": c.shard.index,
+            "text": c.text if c.text.endswith("\n") else f"{c.text}\n",
+        }
+        for c in raw_logs
+    ]
 
     return render(
         request,
